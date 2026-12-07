@@ -459,7 +459,8 @@ static int adv7511_irq_process(struct adv7511 *adv7511, bool process_hpd)
 	}
 
 	if (irq0 & ADV7511_INT0_EDID_READY || irq1 & ADV7511_INT1_DDC_ERROR) {
-		adv7511->edid_read = true;
+		adv7511->edid_status = irq1 & ADV7511_INT1_DDC_ERROR ?
+				       ADV7511_EDID_ERROR : ADV7511_EDID_READY;
 
 		if (adv7511->i2c_main->irq)
 			wake_up_all(&adv7511->wq);
@@ -496,21 +497,22 @@ static int adv7511_wait_for_edid(struct adv7511 *adv7511, int timeout)
 
 	if (adv7511->i2c_main->irq) {
 		ret = wait_event_interruptible_timeout(adv7511->wq,
-				adv7511->edid_read, msecs_to_jiffies(timeout));
+				adv7511->edid_status != ADV7511_EDID_PENDING,
+				msecs_to_jiffies(timeout));
 	} else {
 		for (; timeout > 0; timeout -= 25) {
 			ret = adv7511_irq_process(adv7511, false);
 			if (ret < 0)
 				break;
 
-			if (adv7511->edid_read)
+			if (adv7511->edid_status != ADV7511_EDID_PENDING)
 				break;
 
 			msleep(25);
 		}
 	}
 
-	return adv7511->edid_read ? 0 : -EIO;
+	return adv7511->edid_status == ADV7511_EDID_READY ? 0 : -EIO;
 }
 
 static int adv7511_get_edid_block(void *data, u8 *buf, unsigned int block,
@@ -531,7 +533,7 @@ static int adv7511_get_edid_block(void *data, u8 *buf, unsigned int block,
 		/* Drop an EDID-ready latched by an earlier load */
 		regmap_write(adv7511->regmap, ADV7511_REG_INT(0),
 			     ADV7511_INT0_EDID_READY);
-		adv7511->edid_read = false;
+		adv7511->edid_status = ADV7511_EDID_PENDING;
 
 		ret = regmap_read(adv7511->regmap, ADV7511_REG_EDID_SEGMENT,
 				  &segment);

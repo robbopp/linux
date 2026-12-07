@@ -342,6 +342,12 @@ struct adv7511_chip_info {
 	bool hpd_override_enable;
 };
 
+enum adv7511_edid_status {
+	ADV7511_EDID_PENDING,
+	ADV7511_EDID_READY,
+	ADV7511_EDID_ERROR,
+};
+
 struct adv7511 {
 	struct i2c_client *i2c_main;
 	struct i2c_client *i2c_edid;
@@ -362,7 +368,7 @@ struct adv7511 {
 
 	unsigned int current_edid_segment;
 	uint8_t edid_buf[256];
-	bool edid_read;
+	enum adv7511_edid_status edid_status;
 
 	wait_queue_head_t wq;
 	struct work_struct hpd_work;
