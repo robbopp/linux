@@ -526,21 +526,34 @@ static int adv7511_get_edid_block(void *data, u8 *buf, unsigned int block,
 		return -EINVAL;
 
 	if (adv7511->current_edid_segment != block / 2) {
-		unsigned int status;
+		unsigned int segment, status;
+
+		/* Drop an EDID-ready latched by an earlier load */
+		regmap_write(adv7511->regmap, ADV7511_REG_INT(0),
+			     ADV7511_INT0_EDID_READY);
+		adv7511->edid_read = false;
+
+		ret = regmap_read(adv7511->regmap, ADV7511_REG_EDID_SEGMENT,
+				  &segment);
+		if (ret < 0)
+			return ret;
 
 		ret = regmap_read(adv7511->regmap, ADV7511_REG_DDC_STATUS,
 				  &status);
 		if (ret < 0)
 			return ret;
 
-		if (status != 2) {
-			adv7511->edid_read = false;
+		/* Only a change of the segment register starts a load */
+		if (segment != block / 2) {
 			regmap_write(adv7511->regmap, ADV7511_REG_EDID_SEGMENT,
-				     block);
+				     block / 2);
 			ret = adv7511_wait_for_edid(adv7511, 200);
-			if (ret < 0)
-				return ret;
+		} else if ((status & 0xf) < 2) {
+			/* Still loading on its own after power-on or hotplug */
+			ret = adv7511_wait_for_edid(adv7511, 200);
 		}
+		if (ret < 0)
+			return ret;
 
 		/* Break this apart, hopefully more I2C controllers will
 		 * support 64 byte transfers than 256 byte transfers
